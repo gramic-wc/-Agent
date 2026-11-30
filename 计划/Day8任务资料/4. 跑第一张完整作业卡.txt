@@ -1,0 +1,227 @@
+PS D:\pi 工作文件夹\项目学习> uv run eq-ask "3号车间GA55运行20分钟后排气温度高跳机"
+Building prefix dict from the default dictionary ...
+DEBUG Building prefix dict from the default dictionary ...
+Loading model from cache C:\Users\30251\AppData\Local\Temp\jieba.cache
+DEBUG Loading model from cache C:\Users\30251\AppData\Local\Temp\jieba.cache
+Loading model cost 0.308 seconds.
+DEBUG Loading model cost 0.308 seconds.
+Prefix dict has been built successfully.
+DEBUG Prefix dict has been built successfully.
+## 检修作业卡 · GA55（螺杆空压机）
+
+**故障**：3号车间GA55运行20分钟后排气温度高跳机
+**状态**：✅ 可自动执行    **引用完整率**：0%    **预估工时**：1.5h
+
+### 可能原因（按置信度）
+1. **油冷却器堵塞** — 置信度 0.90
+   - 依据《历史工单 C0014》 : 症状：2号车间GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上 限；耗时：3.3h
+   - 依据《历史工单 C0010》 : 症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油冷却器堵塞；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.0h
+   - 依据《历史工单 C0005》 : 症状：冲压线GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.2h
+   - 依据《历史工单 C0006》 : 症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油位过低；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h
+2. **冷却风扇故障** — 置信度 0.85
+   - 依据《历史工单 C0014》 : 症状：2号车间GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上 限；耗时：3.3h
+   - 依据《历史工单 C0005》 : 症状：冲压线GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.2h
+3. **油位过低** — 置信度 0.75
+   - 依据《历史工单 C0006》 : 症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油位过低；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h
+
+### 检修步骤
+1. 🔴 断电并上锁挂牌（LOTO）：关闭主电源开关，确认空压机完全断电，在控制柜及启动按钮处挂‘禁止合闸’警示牌，使用电压表验电确认无残余电压。（必须执行LOTO程序；带电操作可能导致触电或意外启动；引用E4中‘stop the compressor and remedy the fault’要求停机后处理故障。）
+2. 🟢 目视检查油位：打开油位视窗，确认润滑油液面是否在上下限之间；若低于下限，记录当前油位状态。（停机状态下操作；油位过低为已判定原因之一（置信度0.75，引用1条）， 对应E10工单中‘油位过低’为独立根因；E3表格明确将‘油位’列为必检项。）
+3. 🔴 检查冷却风扇运行状态：手动拨动风扇叶片确认无卡滞；上电（仅风扇回路，主电机仍锁定）试运行风扇，观察转速、转向及异响；检查皮带张紧度与磨损情况。（风扇属旋转部件，试运行时存在机械伤害风险；E7和E9均将‘冷却风扇故障’列为根因（共2条证据），且处理措施含‘检查风扇皮带张紧’；E1流程图中含‘过载电机/风机’监测点，支持风扇异常可触发保护。）
+4. 🟡 拆卸油冷却器防护罩，目视检查翅片表面污垢、昆虫堵塞或油泥覆盖情况；用压缩空气由内向外吹扫翅片（压力≤0.6 MPa），重点清理进风侧。（吹扫时佩戴护目镜及防尘口罩；油冷却器堵塞为最高置信度根因（0.90，引用4条），E7/E8/E9/E10四份历史工单均含‘清洗油冷却器翅片’动作，证实其为共性检修步骤；E1中‘冷却水出口温度’为关键测量点，间接反映冷 却器换热效能。）
+5. 🟡 检查油冷却器进出油管路温差：用手背感知进油管（高温侧）与出油管（冷却后侧）温差，若温差＜15℃，初步判断换热不良。（避免直接握持高温管路以防烫伤；E2明确‘Compressor element outlet temperature’跳停阈值为110°C（shut-down level），而冷却器效能直接影响该温度；E4显示跳机时实测温度112°C，超限2°C，符合换热不足特征。）
+6. 🔴 复位并短时试运行（≤5分钟）：恢复供电，清除故障代码（按E4中7.3 Shut-down reset流程），监控‘element outlet temperature’上升趋势；若20分钟内再次升至≥109°C（E2 nominal max），则确认未彻底排除故障。（试运行属带压/高温状态，需全程监控；E2规定‘shut-down warning level’为101–110°C，‘shut-down level’为110°C；E4实测112°C跳机，验证 该阈值有效性；此步用于闭环验证前序处理效果。）
+
+**工具**：电压表、护目镜、防尘口罩、压缩空气枪（配调压阀）、扭矩扳手、红外测温仪（可选）
+
+**备件**：冷却风扇V型皮带×1
+
+<details><summary>执行轨迹</summary>
+
+- identify: 型号=GA55
+- retrieve: 手册 6 条 / 工单 4 条
+- diagnose: 3 条原因
+- plan: 作业卡草稿
+- self_check: 引用完整率 100%, 最高置信度 0.90
+
+</details>
+Exception ignored in: <function QdrantClient.__del__ at 0x000001D927D0F880>
+Traceback (most recent call last):
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\qdrant_client.py", line 172, in __del__
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\qdrant_client.py", line 181, in close
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\local\qdrant_local.py", line 113, in close
+ImportError: sys.meta_path is None, Python is likely shutting down
+PS D:\pi 工作文件夹\项目学习> uv run eq-ask "3号车间GA55运行20分钟后排气温度高跳机" --json
+Building prefix dict from the default dictionary ...
+DEBUG Building prefix dict from the default dictionary ...
+Loading model from cache C:\Users\30251\AppData\Local\Temp\jieba.cache
+DEBUG Loading model from cache C:\Users\30251\AppData\Local\Temp\jieba.cache
+Loading model cost 0.331 seconds.
+DEBUG Loading model cost 0.331 seconds.
+Prefix dict has been built successfully.
+DEBUG Prefix dict has been built successfully.
+{
+  "device_model": "GA55",
+  "device_type": "螺杆空压机",
+  "fault_summary": "3号车间GA55运行20分钟后排气温度高跳机",
+  "alarm_code": "",
+  "causes": [
+    {
+      "cause": "油冷却器堵塞",
+      "confidence": 0.9,
+      "citations": [
+        {
+          "doc_id": "case:C0014",
+          "doc_title": "历史工单 C0014",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：2号车间GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h"
+        },
+        {
+          "doc_id": "case:C0010",
+          "doc_title": "历史工单 C0010",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油冷却器堵塞；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.0h"
+        },
+        {
+          "doc_id": "case:C0005",
+          "doc_title": "历史工单 C0005",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：冲压线GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.2h"
+        },
+        {
+          "doc_id": "case:C0006",
+          "doc_title": "历史工单 C0006",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油位过低；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h" 
+        }
+      ]
+    },
+    {
+      "cause": "冷却风扇故障",
+      "confidence": 0.85,
+      "citations": [
+        {
+          "doc_id": "case:C0014",
+          "doc_title": "历史工单 C0014",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：2号车间GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h"
+        },
+        {
+          "doc_id": "case:C0005",
+          "doc_title": "历史工单 C0005",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：冲压线GA55运行约20分钟后排气温度高报警并跳机；判定原因：冷却风扇故障；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：4.2h"
+        }
+      ]
+    },
+    {
+      "cause": "油位过低",
+      "confidence": 0.75,
+      "citations": [
+        {
+          "doc_id": "case:C0006",
+          "doc_title": "历史工单 C0006",
+          "page": 0,
+          "block_type": "sop",
+          "figure_no": "",
+          "quote": "症状：动力站GA55运行约20分钟后排气温度高报警并跳机；判定原因：油位过低；处理：清洗油冷却器翅片、检查风扇皮带张紧、补油至视油镜上限；耗时：3.3h" 
+        }
+      ]
+    }
+  ],
+  "steps": [
+    {
+      "no": 1,
+      "action": "断电并上锁挂牌（LOTO）：关闭主电源开关，确认空压机完全断电，在控制柜及启动按钮处挂‘禁止合闸’警示牌，使用电压表验电确认无残余电压。",
+      "risk": "high",
+      "safety": "必须执行LOTO程序；带电操作可能导致触电或意外启动；引用E4中‘stop the compressor and remedy the fault’要求停机后处理故障，且历史工单E7-E10均在停机状 态下作业，证实必须先断电。"
+    },
+    {
+      "no": 2,
+      "action": "目视检查油位：打开侧门，观察视油镜内油位是否在上下限之间；若低于下限，记录当前油位状态。",
+      "risk": "low",
+      "safety": "仅需目视，无机械/电气风险；E3表格明确将‘油位’列为必检项，E10直接关联油位过低导致跳机（引用E10）。"
+    },
+    {
+      "no": 3,
+      "action": "检查冷却风扇运行状态：手动拨动风扇叶片确认无卡滞；通电瞬时点动（仅限步骤1已解除LOTO且经授权后执行）观察风扇启停、转向及转速是否正常；监听有无异响。",
+      "risk": "high",
+      "safety": "涉及临时通电与旋转部件，存在机械伤害与触电风险；E7和E9均判定冷却风扇故障为原因（引用E7、E9），故必须验证；E1流程图中含‘过载电机/风机’监测点，佐证其关键性。"
+    },
+    {
+      "no": 4,
+      "action": "拆卸油冷却器防护罩，目视检查翅片表面污垢、油泥及昆虫堵塞情况；用强光手电斜照观察气流通道通透性。",
+      "risk": "medium",
+      "safety": "需拆卸金属罩，存在划伤及坠落风险；E8明确判定油冷却器堵塞为原因（引用E8），E7/E9/E10处理措施均含‘清洗油冷却器翅片’，证实其为共性检修点；E1中‘冷却水 出口温度’为监控参数，间接反映冷却器效能。"
+    },
+    {
+      "no": 5,
+      "action": "检查油冷却器进/出口油管温差：红外测温仪测量冷却器进口与出口油管表面温度，温差＜10℃视为换热不良（正常应≥15℃）。",
+      "risk": "low",
+      "safety": "非接触式测量，无直接风险；E2规定压缩元件出口温度停机阈值为110°C（引用E2），而E4实测达112°C（引用E4），表明散热系统失效，油冷却器是核心散热部件，温 差检测可量化其性能。"
+    },
+    {
+      "no": 6,
+      "action": "检查风扇皮带张紧度：用拇指按压皮带中段，挠度应在5–8mm范围内；检查皮带裂纹、脱层、油污。",
+      "risk": "medium",
+      "safety": "需近距离接触传动部件，皮带突发断裂有击打风险；E7、E9、E10处理措施均含‘检查风扇皮带张紧’（引用E7、E9、E10），说明其为高频关联项。"
+    },
+    {
+      "no": 7,
+      "action": "清洗油冷却器：使用压缩空气（≤0.6MPa）由翅片背面反向吹扫；顽固油泥处用中性清洗剂软刷清洁，严禁高压水枪直冲或硬物刮擦。",
+      "risk": "medium",
+      "safety": "压缩空气可能造成飞溅伤眼，需佩戴护目镜；E7、E8、E9、E10全部采取‘清洗油冷却器翅片’作为处置动作（引用E7、E8、E9、E10），证据充分；E1未提供清洗方法， 故依据通用规范执行。"
+    },
+    {
+      "no": 8,
+      "action": "复位并试运行：恢复所有拆卸部件，解除LOTO，上电启动；空载运行5分钟，确认无异响；加载运行至排气温度稳定，连续监测20分钟，确认元件出口温度＜109°C（E2 名义上限）且不触发‘<<Shd>>’报警（E4）。",
+      "risk": "high",
+      "safety": "带压/高温/旋转工况下验证，存在超温、超压、机械故障扩展风险；E4明确显示‘<<Shd>>: the compressor is shut down due to too high element outlet temperature’及实测值112°C（引用E4），E2给出停机阈值110°C（引用E2），故必须以实测温度回归安全区间为验收标准。"
+    }
+  ],
+  "tools": [
+    "万用表",
+    "红外测温仪",
+    "强光手电",
+    "护目镜",
+    "中性清洗剂",
+    "软毛刷",
+    "压缩空气枪（配调压阀）"
+  ],
+  "spare_parts": [
+    {
+      "code": "GA55-OILCOOL-CLEANKIT",
+      "name": "油冷却器专用清洁套装（含喷嘴、刷头、中性清洗液）",
+      "qty": 1
+    }
+  ],
+  "est_man_hours": 1.5,
+  "need_human": false,
+  "human_reason": "",
+  "evidence_completeness": 0.0,
+  "trace": [
+    "identify: 型号=GA55",
+    "retrieve: 手册 6 条 / 工单 4 条",
+    "diagnose: 3 条原因",
+    "plan: 作业卡草稿",
+    "self_check: 引用完整率 100%, 最高置信度 0.90"
+  ]
+}
+Exception ignored in: <function QdrantClient.__del__ at 0x000001DDA780F880>
+Traceback (most recent call last):
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\qdrant_client.py", line 172, in __del__
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\qdrant_client.py", line 181, in close
+  File "D:\pi 工作文件夹\项目学习\.venv\Lib\site-packages\qdrant_client\local\qdrant_local.py", line 113, in close
+ImportError: sys.meta_path is None, Python is likely shutting down

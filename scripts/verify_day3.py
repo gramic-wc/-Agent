@@ -74,7 +74,10 @@ def check_index_sync(r) -> None:
     print(f"孤儿点（向量库有、jsonl 里已经没有的 id）= {len(orphan)} "
           f"({len(orphan) / max(n_points, 1):.1%} of points)")
     print(f"缺 chunk_id 的点 = {no_id}")
-    print("→ dense 请求 top30 只返回 20 条，就是这些孤儿点占位后被 _match_id 丢掉")
+    print(
+        f"→ dense 请求 top{DENSE_K} 返回不足时，"
+        "先查孤儿点是否占位后被 _match_id 丢掉"
+    )
 
     diff = [cid for cid in both if payloads[cid] != r.by_id[cid].get("text", "")]
     idx = {cid: i for i, cid in enumerate(r.ids)}

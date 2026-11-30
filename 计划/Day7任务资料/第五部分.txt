@@ -1,0 +1,56 @@
+2026-11-29 Day7 补跑验收
+
+全量日志：data/index/logs/day6_vlm.log
+成功 VLM 行：339
+最后一条：INFO VLM 339/339 VMC850_SINUMERIK_系统手册:p405:figure:243
+
+覆盖率：
+chunks=1956
+figures=339
+vlm_ok=339
+vlm_missing=0
+desc_not_in_text=0
+images_exist=339
+by_device_ok=GA55 57 / VMC850 256 / YE3-160M 26
+
+索引自检：
+Qdrant points=1956
+jsonl rows=1956
+orphan_points=0
+payload.text mismatch=0 / 1956 = 0.0%
+dense=30/30
+
+人工抽查：5 / 5 无明显幻觉
+
+图纸检索：3 / 3 的 top5 出现相关 figure
+- GA55 油冷却器 结构 拆装
+- VMC850 刀库 结构 图
+- YE3 接线盒 接线图
+
+W1 回归：
+术语 8/8
+口语 5/8
+术语污染 6/40
+口语污染 1/40
+
+口语未命中项（按 Day5 页码目标口径）：
+- d03 目标 GA55_user_manual p31，未进 top5
+- d04 目标 GA55_维护保养规范_团标 p13，未进 top5
+- d07 目标 GA55_user_manual p20，未进 top5
+
+结论：VLM 覆盖、描述质量、索引一致性和图纸检索通过；W1 口语召回未保持 Day5 的 8/8。
+PS D:\pi 工作文件夹\项目学习> uv run python -c "import json; rows=[json.loads(l) for l in open('data/index/chunks.jsonl',encoding='utf-8')]; figs=[r for r in rows if r.get('block_type')=='figure' and r.get('vlm_desc')]; [print('\n',dev,*[(r['page'],r['chunk_id'],r['image_path'],r['vlm_desc'][:160]) for r in [x for x in figs if x['device_model']==dev][:n]],sep='\n  ') for dev,n in [('GA55',2),('VMC850',2),('YE3-160M',1)]]"
+
+
+  GA55
+  (12, 'GA55_instruction_book_en:p12:figure:1', 'data/figure_cache/GA55_instruction_book_en/p12_40.png', '这是检修示意图。可辨认部件：ER2（控制面板上方区域）、AV（右侧气阀）、S3（面板圆形接口）、Da/Dm（底部接线端子）。图中标注了55868F型号及Atlas Copco GA75标识。无拆装顺序、流向、扭矩或间隙等检修参数标注，相关要求不清晰。')
+  (13, 'GA55_instruction_book_en:p13:figure:2', 'data/figure_cache/GA55_instruction_book_en/p13_44.png', '此为结构剖面图。可见关键部件：M1（电机）、E（压缩机主机）、UA（油气分离器组件）、Ca/Co/FN（上部冷却/过滤结构）、AV（压力传感器）、DR（控制模块）、Dm/Da（ 底部接口）、Vs/CV（阀组）。检修相关信息：无明确拆装顺序、油/气流向、测量点、扭矩或间隙标注；仅标出部件位置，其余不清晰。')        
+
+
+  VMC850
+  (10, 'VMC850_GSK983M_PLC使用说明:p10:figure:1', 'data/figure_cache/VMC850_GSK983M_PLC使用说明/p10_29.png', '此为检修示意表格图。可辨认关键部件：X零点/刀库调试点、Y零点/刀库调试点、Z零点/4零点/机械手转动点、分度台（松/紧）、润滑、超程释（放）、工作灯、进给保 持、循环启动。与检修相关的信息为各项目对应两组数值（如50.2/13.3、50.7/12.3等），疑似测量值或设定值；无拆装顺序、油/气流向、扭矩或 间隙要求明确标')
+  (10, 'VMC850_GSK983M_PLC使用说明:p10:figure:2', 'data/figure_cache/VMC850_GSK983M_PLC使用说明/p10_30.png', '此为检修示意表格图。可辨认部件：排屑、水阀冲屑、工件吹风、冷却、轴定；对应编号USER1–USER10。检修相关信息：各部件列有三组数值（如排屑：50.1、13.2等），疑似参数值，但单位、含义不清晰；无明确拆装顺序、流向、扭矩或间隙标注。')
+
+
+  YE3-160M
+  (1, 'YE3_YBX3_使用说明书:p1:figure:1', 'data/figure_cache/YE3_YBX3_使用说明书/p1_10.png', '这是设备外观图（非零件图、剖面等）。 可见关键部件：蓝色电机本体、带散热筋的机壳、前端输出轴、顶部接线盒（盖有“Ex”标识）、侧面两个螺纹接口。无拆装顺序、油/气流向、测量 点、扭矩或间隙标注；所有检修相关参数均不清晰。')

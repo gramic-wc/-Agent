@@ -95,3 +95,6 @@ uv run eq-eval
 ## 6. 排期与指标
 
 见 `docs/plan.md`（4 周任务与验收）与 `docs/metrics.md`（指标记录）。
+
+第一次读代码时，按 [`docs/代码导读.md`](docs/代码导读.md) 的两条数据流阅读，
+不要按目录顺序硬读。

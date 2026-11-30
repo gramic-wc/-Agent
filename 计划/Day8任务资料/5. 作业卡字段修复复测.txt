@@ -1,0 +1,37 @@
+2026-11-30 Day8 作业卡复测
+
+问题：
+旧作业卡 trace 显示“引用完整率 100%”，但 WorkCard.evidence_completeness 输出 0.0。
+
+根因：
+src/eqagent/agent/graph.py 的 AgentState 没有声明 evidence_completeness，
+self_check 返回的字段没有进入 LangGraph 最终 state。
+
+修复：
+在 AgentState 增加 evidence_completeness: float。
+
+复测：
+device= GA55
+need_human= False
+evidence_completeness= 1.0
+causes= 3
+citations= 7
+steps= 6
+tools= 6
+spare_parts= 1
+est_man_hours= 1.5
+trace:
+- identify: 型号=GA55
+- retrieve: 手册 6 条 / 工单 4 条
+- diagnose: 3 条原因
+- plan: 作业卡草稿
+- self_check: 引用完整率 100%, 最高置信度 0.90
+
+原因：
+1. 油冷却器堵塞 0.90，4 条历史工单引用
+2. 冷却风扇故障 0.85，2 条历史工单引用
+3. 油位过低 0.75，1 条历史工单引用
+
+结论：
+作业卡流程和字段已跑通，evidence_completeness 数据贯通已修复。
+但 7 条原因引用全部指向历史工单且 page=0，没有引用手册页码，引用质量仍需 Day9 处理。

@@ -31,7 +31,7 @@ class Settings:
     native_base: str = os.getenv("DASHSCOPE_NATIVE_BASE", "https://dashscope.aliyuncs.com/api/v1")
 
     llm_model: str = os.getenv("LLM_MODEL", "qwen-plus")
-    vlm_model: str = os.getenv("VLM_MODEL", "qwen-vl-max-latest")
+    vlm_model: str = os.getenv("VLM_MODEL", "qwen3-vl-plus")
     embed_model: str = os.getenv("EMBED_MODEL", "text-embedding-v3")
     embed_dim: int = int(os.getenv("EMBED_DIM", "1024"))
     embed_batch: int = int(os.getenv("EMBED_BATCH", "10"))

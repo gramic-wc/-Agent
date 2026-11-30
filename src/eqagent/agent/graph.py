@@ -55,6 +55,7 @@ class AgentState(TypedDict, total=False):
     workcard: dict
     status: Literal["ok", "retry", "human"]
     human_reason: str
+    evidence_completeness: float
     tries: int
     trace: list[str]
 

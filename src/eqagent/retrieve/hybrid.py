@@ -22,9 +22,11 @@ from . import index as vindex
 log = logging.getLogger(__name__)
 
 RRF_K = 60
-DENSE_K = 30
+# d03/d04 的目标块只出现在 dense #17/#27，d07 在 dense #49；
+# 候选池保留 60 条后，三条目标都能进入 rerank，同时术语/图纸召回不退化。
+DENSE_K = 60
 SPARSE_K = 30
-RERANK_K = 30
+RERANK_K = 60
 
 
 @dataclass
