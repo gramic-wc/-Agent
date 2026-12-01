@@ -29,13 +29,18 @@ SYSTEM = (
     "你是资深设备维修工程师，负责把现场故障描述转成可执行的检修作业卡。"
     "我给你若干条证据（编号 E1、E2…），你只能依据这些证据判断，"
     "每条结论必须标注它引用的证据编号。证据不足时明确说证据不足，不要编造。"
+    "每条原因至少要引用一条标记为“手册”的证据（source_type=manual）；"
+    "历史工单只能补充，不能单独支撑原因；"
+    "找不到手册依据时，不要用历史工单凑数；"
+    "不允许引用不存在的 En。"
 )
 
 DIAG_SCHEMA = """输出 JSON：
 {{"causes":[{{"cause":"原因（≤20字）","confidence":0.0,"refs":["E1"]}}],
  "alarm_code":"",
  "need_more_info":"缺少什么信息才能判断，没有就留空"}}
-最多 3 条原因，confidence 取 0~1。"""
+最多 3 条原因，confidence 取 0~1。
+每条原因的 refs 至少包含一条标记为“手册”的证据；历史工单只能作为补充。"""
 
 PLAN_SCHEMA = """输出 JSON：
 {{"steps":[{{"no":1,"action":"具体动作","risk":"low|medium|high","safety":"安全要点"}}],
@@ -56,6 +61,7 @@ class AgentState(TypedDict, total=False):
     status: Literal["ok", "retry", "human"]
     human_reason: str
     evidence_completeness: float
+    manual_citation_coverage: float
     tries: int
     trace: list[str]
 
@@ -66,13 +72,19 @@ def _render_evidence(evidence: list[dict]) -> str:
         return "（无检索结果）"
     lines = []
     for ev in evidence:
-        loc = f"《{ev['doc_title']}》第{ev['page']}页"
-        if ev.get("block_type") == "figure" and ev.get("figure_no"):
-            loc += f" 图{ev['figure_no']}"
-        elif ev.get("block_type") == "table":
-            loc += " 表格"
+        if ev.get("source_type") == "case":
+            case_id = str(ev.get("doc_id", "")).removeprefix("case:")
+            label = f"历史工单 {case_id}".strip()
+        else:
+            title = ev.get("doc_title") or ev.get("doc_id") or "未知手册"
+            page = int(ev.get("page") or 0)
+            label = f"手册《{title}》" + (f"第{page}页" if page > 0 else "页码未知")
+            if ev.get("block_type") == "figure" and ev.get("figure_no"):
+                label += f" 图{ev['figure_no']}"
+            elif ev.get("block_type") == "table":
+                label += " 表格"
         body = (ev.get("text") or "").strip().replace("\n", " ")
-        lines.append(f"[{ev['id']}] {loc}：{body[:600]}")
+        lines.append(f"[{ev['id']}] {label}：{body[:600]}")
     return "\n".join(lines)
 
 
@@ -82,6 +94,7 @@ def _ev_index(evidence: list[dict]) -> dict[str, dict]:
 
 def _to_citation(ev: dict) -> Citation:
     return Citation(
+        source_type=ev.get("source_type", "manual"),
         doc_id=ev.get("doc_id", ""),
         doc_title=ev.get("doc_title", ""),
         page=int(ev.get("page") or 0),
@@ -117,11 +130,12 @@ def retrieve(state: AgentState) -> AgentState:
 
     evidence: list[dict] = []
     for i, hit in enumerate(manual, 1):
-        evidence.append({"id": f"E{i}", **hit})
+        evidence.append({"id": f"E{i}", "source_type": "manual", **hit})
     for j, case in enumerate(cases, len(evidence) + 1):
         evidence.append(
             {
                 "id": f"E{j}",
+                "source_type": "case",
                 "chunk_id": case.get("case_id", ""),
                 "doc_id": f"case:{case.get('case_id','')}",
                 "doc_title": f"历史工单 {case.get('case_id','')}",
@@ -224,13 +238,30 @@ def self_check(state: AgentState) -> AgentState:
 
     cited = [c for c in causes if c.get("citations")]
     completeness = len(cited) / len(causes)
+    manual_cited = [
+        c
+        for c in causes
+        if any(
+            cit.get("source_type") == "manual" and int(cit.get("page") or 0) > 0
+            for cit in c.get("citations", [])
+        )
+    ]
+    manual_coverage = len(manual_cited) / len(causes)
     top_conf = max(float(c.get("confidence") or 0.0) for c in causes)
 
-    if completeness < 1.0 and state.get("tries", 0) < MAX_TRIES:
+    if (
+        completeness < 1.0 or manual_coverage < 1.0
+    ) and state.get("tries", 0) < MAX_TRIES:
         return {
             "status": "retry",
             "tries": state.get("tries", 0) + 1,
-            "trace": _latency_note(trace, f"self_check: 引用缺失({completeness:.0%}) → 重判"),
+            "evidence_completeness": completeness,
+            "manual_citation_coverage": manual_coverage,
+            "trace": _latency_note(
+                trace,
+                f"self_check: 引用完整率 {completeness:.0%}, "
+                f"手册引用覆盖率 {manual_coverage:.0%} → 重判",
+            ),
         }
 
     reason = ""
@@ -240,12 +271,18 @@ def self_check(state: AgentState) -> AgentState:
         reason = f"最高置信度 {top_conf:.2f} 低于阈值 {MIN_CONFIDENCE}"
     elif completeness < 1.0:
         reason = "部分结论缺少可追溯引用"
+    elif manual_coverage < 1.0:
+        reason = "部分结论缺少手册页码引用"
 
-    note = f"self_check: 引用完整率 {completeness:.0%}, 最高置信度 {top_conf:.2f}"
+    note = (
+        f"self_check: 引用完整率 {completeness:.0%}, "
+        f"手册引用覆盖率 {manual_coverage:.0%}, 最高置信度 {top_conf:.2f}"
+    )
     return {
         "status": "human" if reason else "ok",
         "human_reason": reason,
         "evidence_completeness": completeness,
+        "manual_citation_coverage": manual_coverage,
         "trace": _latency_note(trace, note),
     }
 
@@ -286,6 +323,9 @@ def finalize(state: AgentState) -> AgentState:
         need_human=status == "human",
         human_reason=state.get("human_reason", "") if status == "human" else "",
         evidence_completeness=float(state.get("evidence_completeness") or 0.0),
+        manual_citation_coverage=float(
+            state.get("manual_citation_coverage") or 0.0
+        ),
         trace=state.get("trace", []),
     )
     if card.need_human:

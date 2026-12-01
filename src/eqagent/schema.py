@@ -40,6 +40,7 @@ class Chunk(BaseModel):
 
 
 class Citation(BaseModel):
+    source_type: Literal["manual", "case"] = "manual"
     doc_id: str
     doc_title: str = ""
     page: int = 0
@@ -80,6 +81,7 @@ class WorkCard(BaseModel):
     need_human: bool = False
     human_reason: str = ""
     evidence_completeness: float = 0.0
+    manual_citation_coverage: float = 0.0
     trace: list[str] = Field(default_factory=list)
 
     def to_markdown(self) -> str:
@@ -90,6 +92,7 @@ class WorkCard(BaseModel):
             f"**故障**：{self.fault_summary}"
             + (f"  **报警码**：{self.alarm_code}" if self.alarm_code else ""),
             f"**状态**：{flag}    **引用完整率**：{self.evidence_completeness:.0%}"
+            f"    **手册引用覆盖率**：{self.manual_citation_coverage:.0%}"
             f"    **预估工时**：{self.est_man_hours}h",
             "",
             "### 可能原因（按置信度）",
