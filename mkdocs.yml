@@ -1,0 +1,75 @@
+site_name: 设备检修 Agent 学习计划
+site_description: 设备检修知识检索与作业 Agent 的学习计划、每日记录与阶段总结
+site_url: https://gramic-wc.github.io/-Agent/
+repo_url: https://github.com/gramic-wc/-Agent
+repo_name: gramic-wc/-Agent
+docs_dir: 计划
+site_dir: site
+
+exclude_docs: |
+  *.txt
+
+theme:
+  name: material
+  language: zh
+  font: false
+  features:
+    - navigation.instant
+    - navigation.sections
+    - navigation.top
+    - navigation.tracking
+    - search.highlight
+    - search.suggest
+    - content.code.copy
+    - toc.follow
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      toggle:
+        icon: material/brightness-7
+        name: 切换到深色模式
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      toggle:
+        icon: material/brightness-4
+        name: 切换到浅色模式
+
+plugins:
+  - search:
+      separator: '[\s\u200b\-]'
+
+nav:
+  - 首页: index.md
+  - 总计划: 学习计划.md
+  - 每日计划:
+      - Day 2: Day2任务.md
+      - Day 3: Day3计划.md
+      - Day 4: Day4计划.md
+      - Day 5: Day5计划.md
+      - Day 6: Day6计划.md
+      - Day 7: Day7计划.md
+      - Day 8: Day8计划.md
+      - Day 9: Day9计划.md
+      - Day 10: Day10计划.md
+  - 阶段总结:
+      - W1 知识总结: W1知识总结.md
+  - Day 9 任务资料:
+      - 合格引用定义: Day9任务资料/1. 合格引用定义.md
+      - 三场景 B 列: Day9任务资料/2. 先测 3 个场景的 B 列.md
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - def_list
+  - footnotes
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.details
+  - pymdownx.inlinehilite
+  - pymdownx.superfences
+  - pymdownx.tabbed:
+      alternate_style: true
+  - pymdownx.tasklist:
+      custom_checkbox: true

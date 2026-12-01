@@ -7,6 +7,17 @@
 
 ---
 
+## 手机阅读
+
+电脑关闭后，学习计划和每日记录仍可通过 GitHub 云端阅读：
+
+- [手机文档站](https://gramic-wc.github.io/-Agent/)：带目录和中文全文搜索。
+- [GitHub 计划目录](https://github.com/gramic-wc/-Agent/tree/main/计划)：直接查看原始 Markdown。
+
+文档站只发布 Markdown 计划，原始 `.txt` 任务资料保留在 GitHub 仓库中。
+
+---
+
 ## 1. 架构
 
 ```

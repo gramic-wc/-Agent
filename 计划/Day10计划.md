@@ -52,7 +52,7 @@ ga55, 报, e, -, 201, ，alm, 2021, /, ye3, -, 160m
 
 因此 Day10 不把这三个 query 误判为 BM25 失败；它们应从工单路径验收。
 
-注意：`search_cases()` 在 [`tools.py`](<D:/pi 工作文件夹/项目学习/src/eqagent/agent/tools.py:58>)
+注意：`search_cases()` 在 [`tools.py`](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/agent/tools.py#L58)
 里有自己的 jieba 分词，不走 `hybrid._tokens()`。这三个工单 query 当前已经通过，
 Day10 不改 `search_cases()`，避免把两个不同检索路径混在一起。
 

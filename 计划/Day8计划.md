@@ -114,7 +114,7 @@ uv run python scripts/search_debug.py "储气罐排污口排出大量油水混�
 
 **2026-11-30 已选定并验证：扩大候选池深度。**
 
-改动只发生在 [`hybrid.py`](../../src/eqagent/retrieve/hybrid.py:24)：
+改动只发生在 [`hybrid.py`](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/retrieve/hybrid.py#L24)：
 
 ```python
 DENSE_K = 60   # 原 30
@@ -251,7 +251,7 @@ uv run eq-ask "3号车间GA55运行20分钟后排气温度高跳机" --json
 **本次发现并修复的代码问题：**
 
 - 旧输出中 `evidence_completeness` 显示为 **0%**，但 trace 已显示 **100%**；
-- 原因是 [`AgentState`](../../src/eqagent/agent/graph.py:48) 没有声明 `evidence_completeness`，
+- 原因是 [`AgentState`](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/agent/graph.py#L48) 没有声明 `evidence_completeness`，
   LangGraph 没有把 `self_check` 的返回值传到 `finalize`；
 - 已补充该字段，复测得到 **1.0**；
 - 这不是模型问题，而是状态字段漏声明。

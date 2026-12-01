@@ -108,7 +108,7 @@ uv run eq-ask "YE3-160M电机前端轴承温度95℃并有焦味" --json
 
 ### 3.1 证据加来源类型
 
-在 [`graph.retrieve()`](../../src/eqagent/agent/graph.py:109) 构造 evidence 时明确来源：
+在 [`graph.retrieve()`](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/agent/graph.py#L109) 构造 evidence 时明确来源：
 
 ```python
 "source_type": "manual"   # 手册
@@ -161,7 +161,7 @@ uv run eq-ask "YE3-160M电机前端轴承温度95℃并有焦味" --json
 
 只动：
 
-- [`src/eqagent/agent/graph.py`](../../src/eqagent/agent/graph.py:28)；
+- [`src/eqagent/agent/graph.py`](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/agent/graph.py#L28)；
 - 必要时改 `schema.py`，增加内部统计字段；
 - 必要时增加一个检查脚本。
 
