@@ -1,4 +1,4 @@
-# Day 10 计划 · 1 小时（2026-12-02，字面命中）
+# Day 10 计划 · 1.5 小时（2026-12-02，字面命中）
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development
 > when handing this to subagents, or superpowers:executing-plans when running it inline.
@@ -10,7 +10,7 @@
 
 **Tech Stack:** Python 3.11+、jieba、BM25、Qdrant、LangGraph、Pydantic、unittest。
 
-**Spec:** [学习计划.md](<D:/pi 工作文件夹/项目学习/计划/学习计划.md:475>) 的 Day10 目标。
+**Spec:** [学习计划.md](学习计划.md) 的 Day10 目标。
 
 ## 全局约束
 
@@ -52,6 +52,10 @@ ga55, 报, e, -, 201, ，alm, 2021, /, ye3, -, 160m
 
 因此 Day10 不把这三个 query 误判为 BM25 失败；它们应从工单路径验收。
 
+注意：`search_cases()` 在 [`tools.py`](<D:/pi 工作文件夹/项目学习/src/eqagent/agent/tools.py:58>)
+里有自己的 jieba 分词，不走 `hybrid._tokens()`。这三个工单 query 当前已经通过，
+Day10 不改 `search_cases()`，避免把两个不同检索路径混在一起。
+
 ### 0.3 当前异常现象
 
 `sparse` 的 top30 中：
@@ -61,6 +65,137 @@ ga55, 报, e, -, 201, ，alm, 2021, /, ye3, -, 160m
 - `GA55` 为 2 条。
 
 这说明“只改 jieba 分词”不一定能把精确页拉进 top5；Day10 需要同时验证精确字符串候选是否进入 RRF。
+
+---
+
+## 0.4 零基础执行手册
+
+这一节不要求你先懂代码。先把名词和工作方式讲清楚，再进入 Task 1。
+
+### 0.4.1 你必须知道的几个词
+
+| 名词 | 大白话 | 在本项目里对应什么 |
+| --- | --- | --- |
+| token | 检索时切出来的最小文字单位 | `GA55` 是一个 token，`E-201` 也应是一个 token |
+| jieba | 中文分词工具 | 把“排气温度高”切成可检索的词 |
+| BM25 | 按字面重合打分的检索方法 | 擅长 `GA55`、`E-201`、`ALM 2021` 这类字符串 |
+| dense | 向量检索 | 擅长“意思相近”，但不擅长精确编号 |
+| sparse | 稀疏/关键词检索 | 本项目里就是 BM25 这一路 |
+| RRF | 把 dense 和 sparse 的排名合成一份 | 两路都靠前的结果分数更高 |
+| rerank | 对候选重新精细排序 | 只重排已经进入候选池的内容 |
+| exact | 精确字符串候选 | 本文新增的小通道：原文包含完整字符串就找出来 |
+| top_k | 最终返回多少条 | `top_k=3` 就是只看返回的前 3 条 |
+| unit test | 自动检查某条规则有没有被破坏 | `tests/test_*.py` |
+| TDD | 先写测试看它失败，再写代码让它通过 | Day10 禁止先改代码再补测试 |
+
+最重要的区分：
+
+```text
+BM25：把所有结果按关键词分数排序
+exact：只问“哪一块原文真的包含 GA55/E-201/YE3-160M”
+rerank：最后再判断这些候选与问题是否相关
+```
+
+所以 Day10 不是“随便调大 top_k”，而是让精确字符串先被发现，再交给后面的排序流程。
+
+### 0.4.2 开做前的工作方式
+
+所有命令都在项目根目录执行：
+
+```powershell
+cd "D:\pi 工作文件夹\项目学习"
+git status --short
+uv run python -m unittest discover -s tests -v
+```
+
+预期：
+
+- `git status --short` 里不应出现你还没确认过的 `hybrid.py` 或测试文件改动；其他无关文档改动不要删除、不要回滚。
+- 测试最后显示 `Ran 7 tests ... OK`。
+- 如果测试不是 7 项或出现失败，先停止，不要开始改代码。
+
+你主要会碰四个地方：
+
+| 文件 | 你要做什么 | 不该做什么 |
+| --- | --- | --- |
+| `src/eqagent/retrieve/hybrid.py` | 改 token 和精确候选 | 不改 Qdrant、embedding、VLM |
+| `tests/test_literal_tokens.py` | 新增自动测试 | 不把真实 API key 写进测试 |
+| `计划/Day10任务资料/1. 字面命中复测.md` | 保存实际命令输出 | 不手填猜测数字 |
+| `docs/metrics.md` | 记录改前、改后和是否回退 | 不只写“感觉变好了” |
+
+### 0.4.3 怎么读一个检索结果
+
+`search_manual()` 返回的是字典列表。每条最重要的字段：
+
+```text
+doc_id       文档名
+page         页码
+block_type   text / table / figure
+score        当前排序分数
+text         这一块实际文本
+```
+
+Day10 只看一个核心问题：
+
+```text
+query 的原文是否真的出现在某条返回结果的 text 里？
+```
+
+例如：
+
+```text
+query = "VMC850"
+返回 text = "VMC850 换刀逻辑说明"   -> 精确命中
+返回 text = "加工中心换刀逻辑说明"  -> 语义相关，但不是字面命中
+```
+
+### 0.4.4 TDD 的固定顺序
+
+每个任务都按下面顺序：
+
+1. 写一个会自动失败的测试；
+2. 亲手运行它，确认失败原因正确；
+3. 写最少代码让它通过；
+4. 再运行测试，确认转绿；
+5. 跑全部旧测试，确认没有破坏 Day9；
+6. 记录结果并提交。
+
+如果测试第一次运行就是绿的，说明测试没有测到新行为，不能继续。
+
+### 0.4.5 每一步遇到错误怎么看
+
+| 看到什么 | 通常原因 | 先做什么 |
+| --- | --- | --- |
+| `SyntaxError` | 引号、括号、全角标点写错 | 看报错最后一行指出的文件和行号 |
+| `ModuleNotFoundError` | 命令不在项目根目录或依赖未安装 | 重新 `cd`，再执行 `uv run ...` |
+| `AttributeError: _exact` | 测试先写了，但实现还没写 | 这是预期的红灯，继续 Task 2 |
+| `Ran 0 tests` | 测试文件名或类名不符合发现规则 | 文件名必须是 `test_*.py`，类必须继承 `unittest.TestCase` |
+| 返回结果里没有 exact | 文档本身没有这个字符串，或候选未进入 RRF | 先检查数据源，再检查 `_exact`，不要先调大 top_k |
+| Qdrant 退出时出现 `ImportError` | 本地 Qdrant 客户端关闭阶段噪音 | 如果 JSON 已完整输出且退出码为 0，先记录，不要重跑全库 |
+
+### 0.4.6 90 分钟安排
+
+| 时间 | 做什么 | 产出 |
+| --- | --- | --- |
+| 0:00-0:10 | 跑门禁、读当前结果 | 知道当前测试和 Git 状态 |
+| 0:10-0:30 | Task 1：token 失败测试 + 修复 | 完整保留型号/故障码 |
+| 0:30-0:55 | Task 2：精确候选测试 + 实现 | `_exact()` 通过测试 |
+| 0:55-1:10 | Task 3：真实检索复测 | 改后数字 |
+| 1:10-1:20 | Task 4：W1/Day9/索引回归 | 不退化证据 |
+| 1:20-1:30 | Task 5：记录、检查、提交 | 可复现的 Day10 结果 |
+
+### 0.4.7 卡住时应该提供什么
+
+不要只说“报错了”。把下面四项发给我：
+
+```text
+1. 你运行的完整命令
+2. 终端最后 20 行原文
+3. 你当前改的是哪个文件
+4. 你期望发生什么，实际发生了什么
+```
+
+有了这四项，才能判断是代码问题、命令路径问题、测试写法问题，还是数据本身不存在。
 
 ---
 
@@ -113,7 +248,7 @@ uv run python -m unittest discover -s tests -p "test_literal_tokens.py" -v
 
 - [ ] **Step 3: 实现最小正则补充**
 
-在 [hybrid.py](<D:/pi 工作文件夹/项目学习/src/eqagent/retrieve/hybrid.py:15>) 增加 `re` 导入和：
+在 [hybrid.py](https://github.com/gramic-wc/-Agent/blob/main/src/eqagent/retrieve/hybrid.py#L15) 增加 `re` 导入和：
 
 ```python
 _LITERAL_TERM = re.compile(
@@ -316,6 +451,14 @@ git commit -m "feat(retrieve): add exact literal candidate path"
 
 - [ ] **Step 1: 跑手册精确命中**
 
+先建立今天的资料目录：
+
+```powershell
+New-Item -ItemType Directory -Force "计划\Day10任务资料"
+```
+
+然后运行：
+
 ```powershell
 uv run python -c "from eqagent.agent.tools import search_manual; qs=['GA55','VMC850','YE3-160M']; [print(q,*[(h['doc_id'],'p'+str(h['page']),q.lower() in (h.get('text') or '').lower()) for h in search_manual(q,top_k=3)],sep='\n  ') for q in qs]"
 ```
@@ -374,7 +517,7 @@ git commit -m "docs(day10): record literal match retrieval results"
 
 - [ ] **Step 1: 跑 W1 的术语和口语**
 
-复用 [Day5计划.md](<D:/pi 工作文件夹/项目学习/计划/Day5计划.md:60>) 的固定 query；不要改 query。
+复用 [Day5计划.md](Day5计划.md) 的固定 query；不要改 query。
 
 ```powershell
 uv run python scripts/search_debug.py "排气温度高 处理" --device GA55 --show 5
