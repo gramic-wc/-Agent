@@ -22,15 +22,17 @@
 
 ## 0. 当前基线（2026-12-01 已测）
 
-### 0.1 手册索引的精确字符串命中
+### 0.1 手册索引的正文精确命中
 
-命中定义：`search_manual(q, top_k=3)` 的返回结果中，至少有一条 `text` 包含原始查询字符串（不区分大小写）。
+正文命中定义：`search_manual(q, top_k=3)` 的返回结果中，至少有一条 `text` 包含原始查询字符串（不区分大小写）。
 
-| query | 当前 exact top3 | 判定 |
-| --- | --- | --- |
-| `GA55` | 2/3 | 通过 |
-| `VMC850` | 0/3 | 失败 |
-| `YE3-160M` | 3/3 | 通过 |
+| query | 当前正文 exact top3 | 元数据情况 | 判定 |
+| --- | --- | --- | --- |
+| `GA55` | 2/3 | 正文存在 | 按正文 exact 验收 |
+| `VMC850` | 0/3 | 1452 个 chunk 的 `doc_title/device_model` 含 VMC850，正文 0 条 | 不按正文 exact 验收，改用 `device_model` 过滤 |
+| `YE3-160M` | 3/3 | 正文存在 | 按正文 exact 验收 |
+
+`VMC850` 是一个明确的数据事实：它可以作为设备型号被过滤到 VMC850 手册，但当前手册正文没有逐页写“VMC850”。所以“返回页面的 text 必须含 VMC850”是不可能满足的条件，不能拿它判断 BM25 失败。
 
 当前 `_tokens("GA55报E-201，ALM 2021；YE3-160M")` 会拆出：
 
@@ -60,11 +62,11 @@ Day10 不改 `search_cases()`，避免把两个不同检索路径混在一起。
 
 `sparse` 的 top30 中：
 
-- `VMC850` 的精确字符串命中为 0；
+- `VMC850` 的正文精确字符串命中为 0；
 - `YE3-160M` 的精确字符串命中为 0；
 - `GA55` 为 2 条。
 
-这说明“只改 jieba 分词”不一定能把精确页拉进 top5；Day10 需要同时验证精确字符串候选是否进入 RRF。
+`YE3-160M` 说明“只改 jieba 分词”不一定能把精确页拉进 top5，需要精确候选通道；`VMC850` 则必须走设备元数据验收，不能混进正文 exact 指标。
 
 ---
 
@@ -83,7 +85,7 @@ Day10 不改 `search_cases()`，避免把两个不同检索路径混在一起。
 | sparse | 稀疏/关键词检索 | 本项目里就是 BM25 这一路 |
 | RRF | 把 dense 和 sparse 的排名合成一份 | 两路都靠前的结果分数更高 |
 | rerank | 对候选重新精细排序 | 只重排已经进入候选池的内容 |
-| exact | 精确字符串候选 | 本文新增的小通道：原文包含完整字符串就找出来 |
+| exact | 正文精确字符串候选 | 本文新增的小通道：只有 `text` 包含完整字符串才命中；设备型号元数据另走 `device_model` 过滤 |
 | top_k | 最终返回多少条 | `top_k=3` 就是只看返回的前 3 条 |
 | unit test | 自动检查某条规则有没有被破坏 | `tests/test_*.py` |
 | TDD | 先写测试看它失败，再写代码让它通过 | Day10 禁止先改代码再补测试 |
@@ -111,8 +113,8 @@ uv run python -m unittest discover -s tests -v
 预期：
 
 - `git status --short` 里不应出现你还没确认过的 `hybrid.py` 或测试文件改动；其他无关文档改动不要删除、不要回滚。
-- 测试最后显示 `Ran 7 tests ... OK`。
-- 如果测试不是 7 项或出现失败，先停止，不要开始改代码。
+- 测试最后显示 `Ran 13 tests ... OK`。
+- 如果测试不是 13 项或出现失败，先停止，不要开始改代码。
 
 你主要会碰四个地方：
 
@@ -144,9 +146,9 @@ query 的原文是否真的出现在某条返回结果的 text 里？
 例如：
 
 ```text
-query = "VMC850"
-返回 text = "VMC850 换刀逻辑说明"   -> 精确命中
-返回 text = "加工中心换刀逻辑说明"  -> 语义相关，但不是字面命中
+query = "YE3-160M"
+返回 text = "YE3-160M 轴承说明"      -> 正文 exact 命中
+返回 text = "电机轴承温度限值说明"  -> 语义相关，但不是正文 exact 命中
 ```
 
 ### 0.4.4 TDD 的固定顺序
@@ -354,7 +356,10 @@ class ExactCandidateTests(unittest.TestCase):
             self.assertEqual([hit.chunk_id for hit in hits], ["vmc:p2:text:1"])
 ```
 
-这个测试只使用临时文件，不连接 Qdrant 或网络。
+这个测试只使用临时文件，不连接 Qdrant 或网络。同一个测试类还必须覆盖：
+
+- 只有元数据含 `VMC850`、正文不含时，`_exact` 返回空；
+- rerank 排除了 exact 候选时，最终 `search()` 仍保留 exact 候选。
 
 - [ ] **Step 2: 运行测试确认失败**
 
@@ -411,7 +416,20 @@ for hits in (dense, sparse, exact):
         pool.setdefault(hit.chunk_id, hit)
 ```
 
-如果精确命中仍被 rerank 压掉，再在 `search()` 返回前把 `exact` 对应候选优先放入输出；不要直接调大 `DENSE_K` 或 `RERANK_K`。
+精确候选进入 RRF 后，还要防止 rerank 把它完全丢掉。`search()` 的返回段使用：
+
+```python
+exact_ids = {hit.chunk_id for hit in exact}
+if exact_ids:
+    exact_hits = [hit for hit in out if hit.chunk_id in exact_ids]
+    if exact_hits:
+        out = exact_hits + [hit for hit in out if hit.chunk_id not in exact_ids]
+    else:
+        out = exact[:1] + out
+return out[:top_k]
+```
+
+这段代码保证：只要 exact 通道找到了候选，它在最终 top_k 的首位；已经有多个 exact 候选时，它们整体排在非 exact 候选前面；rerank 返回其他结果或返回空列表都成立。不要用调大 `DENSE_K` 或 `RERANK_K` 替代这条规则。
 
 - [ ] **Step 4: 运行单元测试**
 
@@ -420,15 +438,21 @@ uv run python -m unittest discover -s tests -p "test_literal_tokens.py" -v
 uv run python -m unittest discover -s tests -v
 ```
 
-预期：全部通过；`_exact` 只返回临时库中包含 `VMC850` 的块。
+预期：全部通过。测试必须同时证明：
+
+- 正文包含 `VMC850` 时，`_exact` 返回该块；
+- 只有 `doc_title/device_model` 含 `VMC850`、正文不含时，`_exact` 返回空列表；
+- rerank 没有选择精确候选时，`search()` 仍把 exact 候选放首位；
+- rerank 返回空列表时，`search()` 也把 exact 候选放首位。
+- 多个 exact 候选都已进入结果时，它们整体排在非 exact 候选前面。
 
 - [ ] **Step 5: 运行真实候选诊断**
 
 ```powershell
-uv run python -c "from eqagent.retrieve.hybrid import SPARSE_K,get_retriever; r=get_retriever(); [print(q, [h.chunk_id for h in r._exact(q,SPARSE_K,None,None)[:5]]) for q in ['GA55','VMC850','YE3-160M']]"
+uv run python -c "from eqagent.retrieve.hybrid import SPARSE_K,get_retriever; r=get_retriever(); [print(q, [h.chunk_id for h in r._exact(q,SPARSE_K,None,None)[:5]]) for q in ['GA55','YE3-160M','VMC850']]"
 ```
 
-预期：三条 query 都能列出真实包含对应字符串的候选块。
+预期：`GA55`、`YE3-160M` 能列出正文包含字符串的候选块；`VMC850` 返回空列表是当前数据的正确结果，不要为了让它非空去扫描元数据。
 
 - [ ] **Step 6: 提交这一小步**
 
@@ -460,10 +484,14 @@ New-Item -ItemType Directory -Force "计划\Day10任务资料"
 然后运行：
 
 ```powershell
-uv run python -c "from eqagent.agent.tools import search_manual; qs=['GA55','VMC850','YE3-160M']; [print(q,*[(h['doc_id'],'p'+str(h['page']),q.lower() in (h.get('text') or '').lower()) for h in search_manual(q,top_k=3)],sep='\n  ') for q in qs]"
+uv run python -c "from eqagent.agent.tools import search_manual; qs=['GA55','YE3-160M']; [print(q,*[(h['doc_id'],'p'+str(h['page']),q.lower() in (h.get('text') or '').lower()) for h in search_manual(q,top_k=3)],sep='\n  ') for q in qs]"
 ```
 
-记录每条 query 的 top3、精确命中数量和命中页。
+记录两条正文 exact query 的 top3、精确命中数量和命中页。再单独验证 VMC850 元数据：
+
+```powershell
+uv run python -c "from eqagent.agent.tools import search_manual; hs=search_manual('VMC850',device_model='VMC850',top_k=3); print([(h['doc_id'],h['device_model'],h['page']) for h in hs]); print('metadata_ok=',all(h['device_model']=='VMC850' for h in hs))"
+```
 
 - [ ] **Step 2: 跑工单故障码精确命中**
 
@@ -480,9 +508,9 @@ uv run python -c "from eqagent.agent.tools import search_cases; qs=['E-201','ALM
 ```markdown
 | 检查项 | 改前 | 合格线 |
 | --- | --- | --- |
-| 手册 `GA55` exact top3 | 2/3 | 至少 1 条含原字符串 |
-| 手册 `VMC850` exact top3 | 0/3 | 至少 1 条含原字符串 |
-| 手册 `YE3-160M` exact top3 | 3/3 | 至少 1 条含原字符串 |
+| 手册 `GA55` 正文 exact top3 | 2/3 | 至少 1 条 text 含原字符串 |
+| 手册 `VMC850` 元数据过滤 | top3 均为 VMC850 | `metadata_ok=True` |
+| 手册 `YE3-160M` 正文 exact top3 | 3/3 | 至少 1 条 text 含原字符串 |
 | 工单 `E-201` exact top3 | 3/3 | 3/3 且 alarm_code 完全一致 |
 | 工单 `ALM 2021` exact top3 | 3/3 | 3/3 且 alarm_code 完全一致 |
 | 工单 `E-305` exact top3 | 3/3 | 3/3 且 alarm_code 完全一致 |
@@ -492,7 +520,7 @@ uv run python -c "from eqagent.agent.tools import search_cases; qs=['E-201','ALM
 
 在 `docs/metrics.md` 追加 Day10 行，必须包含：
 
-- 改前/改后手册三项；
+- 改前/改后正文 exact 两项，以及 VMC850 元数据过滤结果；
 - 工单三项仍为 3/3；
 - `_tokens` 修复前后；
 - W1 和索引是否保持。
@@ -581,7 +609,8 @@ Day11 第一件事是逐条人工核对引用页与原文。
 | 检查项 | 合格线 |
 | --- | --- |
 | 完整 token | `e-201`、`ye3-160m` 保留 |
-| 手册型号精确命中 | 三条 query 的 top3 至少各有一条含原字符串 |
+| 正文型号精确命中 | `GA55`、`YE3-160M` 的 top3 至少各有一条 text 含原字符串 |
+| VMC850 元数据命中 | `device_model=VMC850` 的 top3 全部属于 VMC850 |
 | 工单故障码精确命中 | `E-201`、`ALM 2021`、`E-305` 各 3/3 |
 | Day9 引用策略 | `manual_citation_coverage=100%`，三场景不下降 |
 | W1 | 术语 8/8、口语 8/8、图纸 3/3 |

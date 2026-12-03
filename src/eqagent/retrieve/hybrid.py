@@ -193,14 +193,19 @@ class Retriever:
                 hit = cands[idx]
                 hit.score, hit.source = score, f"{hit.source}+rerank"
                 out.append(hit)
-            exact_ids = {hit.chunk_id for hit in exact}
-            if exact_ids and not any(hit.chunk_id in exact_ids for hit in out):
-                out.insert(0, exact[0])
-            return out[:top_k]
+        else:
+            for hit in cands:
+                hit.score = fused[hit.chunk_id]
+            out = list(cands)
 
-        for hit in cands:
-            hit.score = fused[hit.chunk_id]
-        return cands[:top_k]
+        exact_ids = {hit.chunk_id for hit in exact}
+        if exact_ids:
+            exact_hits = [hit for hit in out if hit.chunk_id in exact_ids]
+            if exact_hits:
+                out = exact_hits + [hit for hit in out if hit.chunk_id not in exact_ids]
+            else:
+                out = exact[:1] + out
+        return out[:top_k]
 
 
 @lru_cache(maxsize=1)
