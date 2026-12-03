@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
@@ -27,6 +28,11 @@ RRF_K = 60
 DENSE_K = 60
 SPARSE_K = 30
 RERANK_K = 60
+
+_LITERAL_TERM = re.compile(
+    r"[a-z]+[-_/]?\d+[a-z0-9._/-]*|\d+(?:\.\d+)?",
+    re.IGNORECASE,
+)
 
 
 @dataclass
@@ -59,7 +65,10 @@ class Hit:
 
 
 def _tokens(text: str) -> list[str]:
-    return [t for t in jieba.lcut((text or "").lower()) if t.strip()]
+    lowered = (text or "").lower()
+    base = [t for t in jieba.lcut(lowered) if t.strip()]
+    literal = _LITERAL_TERM.findall(lowered)
+    return list(dict.fromkeys([*base, *literal]))
 
 
 class Retriever:
@@ -131,6 +140,31 @@ class Retriever:
                 break
         return out
 
+    def _exact(
+        self,
+        query: str,
+        top_k: int,
+        device_model: str | None,
+        block_types: list[str] | None,
+    ) -> list[Hit]:
+        terms = set(_LITERAL_TERM.findall((query or "").lower()))
+        if not terms:
+            return []
+
+        out: list[Hit] = []
+        for cid, row in self.by_id.items():
+            if device_model and row.get("device_model") != device_model:
+                continue
+            if block_types and row.get("block_type") not in block_types:
+                continue
+            text = (row.get("text") or "").lower()
+            if not any(term in text for term in terms):
+                continue
+            out.append(Hit(cid, row.get("text", ""), row, 0.0, "exact"))
+            if len(out) >= top_k:
+                break
+        return out
+
     # ------------------------------------------------------------ 对外
     def search(
         self,
@@ -141,10 +175,11 @@ class Retriever:
     ) -> list[Hit]:
         dense = self._dense(query, DENSE_K, device_model, block_types)
         sparse = self._sparse(query, SPARSE_K, device_model, block_types)
+        exact = self._exact(query, SPARSE_K, device_model, block_types)
 
         fused: dict[str, float] = {}
         pool: dict[str, Hit] = {}
-        for hits in (dense, sparse):
+        for hits in (dense, sparse, exact):
             for rank, hit in enumerate(hits):
                 fused[hit.chunk_id] = fused.get(hit.chunk_id, 0.0) + 1.0 / (RRF_K + rank + 1)
                 pool.setdefault(hit.chunk_id, hit)
@@ -158,6 +193,9 @@ class Retriever:
                 hit = cands[idx]
                 hit.score, hit.source = score, f"{hit.source}+rerank"
                 out.append(hit)
+            exact_ids = {hit.chunk_id for hit in exact}
+            if exact_ids and not any(hit.chunk_id in exact_ids for hit in out):
+                out.insert(0, exact[0])
             return out[:top_k]
 
         for hit in cands:
