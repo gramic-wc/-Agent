@@ -41,6 +41,7 @@ class Chunk(BaseModel):
 
 class Citation(BaseModel):
     source_type: Literal["manual", "case"] = "manual"
+    chunk_id: str = ""
     doc_id: str
     doc_title: str = ""
     page: int = 0

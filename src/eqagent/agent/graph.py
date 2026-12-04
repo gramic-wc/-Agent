@@ -10,9 +10,11 @@
 from __future__ import annotations
 
 import logging
+import re
 from functools import lru_cache
 from typing import Literal, TypedDict
 
+import jieba
 from langgraph.graph import END, StateGraph
 
 from .. import llm
@@ -66,8 +68,159 @@ class AgentState(TypedDict, total=False):
     trace: list[str]
 
 
+# ---------------------------------------------------------------- 证据摘录
+# 表格块原文常以空表头网格开头（`| 单位名称： |  |  |  |`），直接按字符位置取前
+# N 字会把真正有内容的行整段切掉，模型看到的和引用里留下的都只剩空单元格。
+# 这里改成按"与当前问题相关的行"取窗口。
+QUOTE_BUDGET = 400
+MODEL_VIEW_BUDGET = 600
+# 低信息引用：封面标题、安全规程这类页，页码和原文都对，但撑不起任何一条原因。
+# 单看长度会误伤 G60/G601 那种 54 字却高度对口的引用，单看词汇会误伤
+# 「中文原因引英文手册」这种天然零重叠的正常引用，所以两个条件同时成立才算。
+LOW_INFO_CHARS = 80
+LOW_INFO_TERMS = 2
+_WS = re.compile(r"\s+")
+_TABLE_RULE = re.compile(r"^[\|\-:\s]+$")
+
+
+def _meaningful(line: str) -> bool:
+    """去掉分隔符后还有没有内容——空表头行和 `| --- |` 都算没内容。"""
+    return bool(_WS.sub("", line).replace("|", ""))
+
+
+# GA55 的说明书是英文，故障描述是中文，按字面永远匹配不上（这正是 C01/C03/C04
+# 截到无关表格的原因）。这张小词表只服务于"从长块里挑哪几行"，把中文原因里的
+# 关键词映射到手册里的英文写法；它不参与检索、不参与打分，也不改变证据本身。
+GLOSSARY = {
+    "油冷却器": ("oil cooler", "cooler"),
+    "冷却器": ("cooler",),
+    "散热": ("cooling", "cooler"),
+    "冷却水": ("cooling water",),
+    "温度": ("temperature",),
+    "排气温度": ("outlet temperature", "element outlet temperature"),
+    "环境温度": ("ambient temperature",),
+    "油过滤器": ("oil filter",),
+    "空气过滤器": ("air filter",),
+    "过滤器": ("filter",),
+    "油分离器": ("oil separator",),
+    "油气分离": ("oil separator",),
+    "分离": ("separator",),
+    "压差": ("pressure difference",),
+    "压力": ("pressure",),
+    "油压": ("oil pressure",),
+    "排气压力": ("outlet pressure", "delivery air pressure"),
+    "卸载": ("unloading",),
+    "加载": ("loading",),
+    "油位": ("oil level",),
+    "油品": ("oil",),
+    "变质": ("deteriorat",),
+    "寿命": ("lifetime",),
+    "运行小时": ("running hours",),
+    "保养": ("maintenance",),
+    "更换": ("replace",),
+    "泄漏": ("leak",),
+    "振动": ("vibration",),
+    "电流": ("current",),
+    "过载": ("overload",),
+    "轴承": ("bearing",),
+    "主轴": ("spindle",),
+    "电机": ("motor",),
+    "联轴器": ("coupling",),
+    "齿轮": ("gear",),
+    "回零": ("homing", "reference point"),
+    "参考点": ("reference point",),
+    "撞块": ("dog", "deceleration"),
+    "减速": ("deceleration",),
+    "刀库": ("magazine",),
+    "刀套": ("pot", "tool pot"),
+    "机械手": ("arm",),
+    "换刀": ("tool change",),
+    "定向": ("orientation",),
+    "原点": ("origin",),
+    "限位": ("limit",),
+    "伺服": ("servo",),
+    "编码器": ("encoder",),
+    "报警": ("alarm",),
+    "绝缘": ("insulation",),
+    "绕组": ("winding",),
+}
+
+
+def _focus_terms(focus: str) -> set[str]:
+    """把焦点文本切成检索词，并把中文关键词补上手册里的英文写法。"""
+    terms = {t for t in jieba.lcut(focus or "") if len(t) > 1}
+    for zh, ens in GLOSSARY.items():
+        if zh in (focus or ""):
+            terms.update(ens)
+    return terms
+
+
+def _is_low_info(citation: dict, cause: str) -> bool:
+    """引文既短又与本原因没有共同词 → 大概率是检索命中了封面/目录/安全规程。"""
+    quote = citation.get("quote") or ""
+    if len(_WS.sub("", quote)) >= LOW_INFO_CHARS:
+        return False
+    return len(_focus_terms(cause) & _focus_terms(quote)) < LOW_INFO_TERMS
+
+
+def _diagnose_focus(state: AgentState) -> str:
+    """证据窗口要以"现场症状"为中心，不能以报警码为中心（报警码往往不在手册正文里）。"""
+    return f"{state.get('symptom', '')} {state.get('device_model', '')}".strip()
+
+
+def _excerpt(text: str, focus: str = "", budget: int = QUOTE_BUDGET) -> str:
+    """取整块里最能说明问题的一段：以最相关的行为中心，向两侧扩展到预算上限。"""
+    body = (text or "").strip()
+    if len(body) <= budget:
+        return body
+
+    rows = [
+        ln.strip()
+        for ln in body.splitlines()
+        if _meaningful(ln) and not _TABLE_RULE.match(ln.strip())
+    ]
+    if not rows:
+        return body[:budget]
+
+    # 型号名（GA55/VMC850）这类词几乎每行都有，按出现行数把它们筛掉，
+    # 否则打分最高的是"到处都有 GA55"的无关行。筛掉之后一个可用词都不剩时，
+    # 退回不按频率加权的打分，保证不会比原来更差。
+    terms = _focus_terms(focus)
+    limit = max(2, int(len(rows) * 0.3))
+    df = {t: sum(1 for ln in rows if t in ln) for t in terms}
+    weights = {t: 1.0 / df[t] for t in terms if 0 < df[t] <= limit}
+    if weights:
+        scores = [sum(w for t, w in weights.items() if t in ln) for ln in rows]
+    else:
+        scores = [sum(1 for t in terms if t in ln) for ln in rows]
+    best = max(range(len(rows)), key=lambda i: (scores[i], -i))
+    if scores[best] <= 0:
+        return body[:budget]
+    if len(rows[best]) > budget:
+        return rows[best][:budget]
+
+    lo = hi = best
+    used = len(rows[best])
+    while True:
+        grew = False
+        if hi + 1 < len(rows) and used + len(rows[hi + 1]) + 1 <= budget:
+            used += len(rows[hi + 1]) + 1
+            hi += 1
+            grew = True
+        if lo - 1 >= 0 and used + len(rows[lo - 1]) + 1 <= budget:
+            used += len(rows[lo - 1]) + 1
+            lo -= 1
+            grew = True
+        if not grew:
+            break
+
+    head = "…" if lo > 0 else ""
+    tail = "…" if hi < len(rows) - 1 else ""
+    return head + "\n".join(rows[lo : hi + 1]) + tail
+
+
 # ---------------------------------------------------------------- 工具函数
-def _render_evidence(evidence: list[dict]) -> str:
+def _render_evidence(evidence: list[dict], focus: str = "") -> str:
     if not evidence:
         return "（无检索结果）"
     lines = []
@@ -84,7 +237,9 @@ def _render_evidence(evidence: list[dict]) -> str:
             elif ev.get("block_type") == "table":
                 label += " 表格"
         body = (ev.get("text") or "").strip().replace("\n", " ")
-        lines.append(f"[{ev['id']}] {label}：{body[:600]}")
+        lines.append(
+            f"[{ev['id']}] {label}：{_excerpt(body, focus, MODEL_VIEW_BUDGET)}"
+        )
     return "\n".join(lines)
 
 
@@ -92,15 +247,16 @@ def _ev_index(evidence: list[dict]) -> dict[str, dict]:
     return {ev["id"]: ev for ev in evidence}
 
 
-def _to_citation(ev: dict) -> Citation:
+def _to_citation(ev: dict, focus: str = "") -> Citation:
     return Citation(
         source_type=ev.get("source_type", "manual"),
+        chunk_id=ev.get("chunk_id", ""),
         doc_id=ev.get("doc_id", ""),
         doc_title=ev.get("doc_title", ""),
         page=int(ev.get("page") or 0),
         block_type=ev.get("block_type", ""),
         figure_no=ev.get("figure_no", ""),
-        quote=(ev.get("text") or "")[:200],
+        quote=_excerpt(ev.get("text") or "", focus, QUOTE_BUDGET),
     )
 
 
@@ -167,7 +323,7 @@ def diagnose(state: AgentState) -> AgentState:
         f"设备型号：{state.get('device_model') or '未知'}\n"
         f"故障描述：{state.get('symptom','')}\n"
         f"报警码：{state.get('alarm_code') or '无'}\n\n"
-        f"证据：\n{_render_evidence(evidence)}\n\n{DIAG_SCHEMA}"
+        f"证据：\n{_render_evidence(evidence, _diagnose_focus(state))}\n\n{DIAG_SCHEMA}"
     )
     try:
         data = llm.json_chat(
@@ -185,12 +341,30 @@ def diagnose(state: AgentState) -> AgentState:
     index = _ev_index(evidence)
     causes = []
     for item in (data.get("causes") or [])[:3]:
+        cause = str(item.get("cause", "")).strip()
+        focus = f"{cause} {state.get('symptom', '')}"
         refs = [index[r] for r in (item.get("refs") or []) if r in index]
+        citations = [
+            _to_citation(ev, focus).model_dump() for ev in refs
+        ]
+        # 封面标题、安全规程这类引用，页码对、原文对，但撑不起任何结论。
+        # 留着它会让 out "看起来有手册依据"，所以在卡片里就当它不存在；
+        # 如果这条原因因此没有引用了，self_check 会判重判/转人工，这是对的。
+        kept = [
+            cit
+            for cit in citations
+            if cit.get("source_type") != "manual"
+            or int(cit.get("page") or 0) <= 0
+            or not _is_low_info(cit, cause)
+        ]
+        dropped = len(citations) - len(kept)
+        if dropped:
+            log.info("diagnose: 丢弃 %d 条低信息引用（%s）", dropped, cause)
         causes.append(
             {
-                "cause": str(item.get("cause", "")).strip(),
+                "cause": cause,
                 "confidence": float(item.get("confidence") or 0.0),
-                "citations": [_to_citation(ev).model_dump() for ev in refs],
+                "citations": kept,
             }
         )
     note = f"diagnose: {len(causes)} 条原因"
@@ -212,7 +386,7 @@ def plan(state: AgentState) -> AgentState:
         f"设备型号：{state.get('device_model') or '未知'}\n"
         f"故障描述：{state.get('symptom','')}\n"
         f"已判定原因：\n{cause_lines or '（无）'}\n\n"
-        f"证据：\n{_render_evidence(evidence)}\n\n{PLAN_SCHEMA}"
+        f"证据：\n{_render_evidence(evidence, _diagnose_focus(state))}\n\n{PLAN_SCHEMA}"
     )
     try:
         data = llm.json_chat(
@@ -242,7 +416,20 @@ def self_check(state: AgentState) -> AgentState:
         c
         for c in causes
         if any(
-            cit.get("source_type") == "manual" and int(cit.get("page") or 0) > 0
+            cit.get("source_type") == "manual"
+            and int(cit.get("page") or 0) > 0
+            and not _is_low_info(cit, c.get("cause", ""))
+            for cit in c.get("citations", [])
+        )
+    ]
+    low_info = [
+        c
+        for c in causes
+        if c.get("citations")
+        and not any(
+            cit.get("source_type") == "manual"
+            and int(cit.get("page") or 0) > 0
+            and not _is_low_info(cit, c.get("cause", ""))
             for cit in c.get("citations", [])
         )
     ]
@@ -278,6 +465,8 @@ def self_check(state: AgentState) -> AgentState:
         f"self_check: 引用完整率 {completeness:.0%}, "
         f"手册引用覆盖率 {manual_coverage:.0%}, 最高置信度 {top_conf:.2f}"
     )
+    if low_info:
+        note += f", 低信息引用被拒 {len(low_info)} 条"
     return {
         "status": "human" if reason else "ok",
         "human_reason": reason,
